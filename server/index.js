@@ -127,14 +127,14 @@ const detectShells = async () => {
       { name: 'Command Prompt', path: 'C:\\Windows\\System32\\cmd.exe', id: 'cmd' }
     ];
 
-    for (const shell of commonPaths) {
+    await Promise.all(commonPaths.map(async (shell) => {
       try {
         // Try specific path first
         try {
           await fsPromises.access(shell.path);
           shells.push(shell);
-          continue;
-        } catch (err) { console.warn('Caught suppressed error:', err.message); }
+          return;
+        } catch (err) { /* console.warn('Caught suppressed error:', err.message); */ }
         
         // Check if in PATH
         const shellExeName = {
@@ -155,12 +155,12 @@ const detectShells = async () => {
           }
         } catch (e) {
           // If where.exe fails, we just continue (it means shell isn't in PATH)
-          console.warn(`Could not find shell ${shell.name}:`, e.message);
+          // console.warn(`Could not find shell ${shell.name}:`, e.message);
         }
       } catch (e) {
-        console.warn(`Could not find shell ${shell.name}:`, e.message);
+        // console.warn(`Could not find shell ${shell.name}:`, e.message);
       }
-    }
+    }));
   } else {
     // Unix fallback
     const unixShells = [
@@ -168,12 +168,12 @@ const detectShells = async () => {
       { name: 'Zsh', path: '/bin/zsh', id: 'zsh' },
       { name: 'Sh', path: '/bin/sh', id: 'sh' }
     ];
-    for (const shell of unixShells) {
+    await Promise.allSettled(unixShells.map(async (shell) => {
       try {
         await fsPromises.access(shell.path);
         shells.push(shell);
-      } catch (err) { console.warn('Caught suppressed error:', err.message); }
-    }
+      } catch (err) { /* console.warn('Caught suppressed error:', err.message); */ }
+    }));
   }
   
   // Sort by priority: ps7 > ps5 > wsl > gitbash > cmd
@@ -1365,59 +1365,64 @@ async function getFileTree(dirPath, maxDepth = 3, currentDepth = 0, showHidden =
   try {
     const entries = await fsPromises.readdir(dirPath, { withFileTypes: true });
     
-    for (const entry of entries) {
-      // Debug: log all entries including hidden files
-   
-      
-      // Skip only heavy build directories
-      if (entry.name === 'node_modules' || 
-          entry.name === 'dist' || 
-          entry.name === 'build') continue;
-      
-      const itemPath = path.join(dirPath, entry.name);
-      const item = {
-        name: entry.name,
-        path: itemPath,
-        type: entry.isDirectory() ? 'directory' : 'file'
-      };
-      
-      // Get file stats for additional metadata
-      try {
-        const stats = await fsPromises.stat(itemPath);
-        item.size = stats.size;
-        item.modified = stats.mtime.toISOString();
+    const validEntries = entries.filter(entry =>
+      entry.name !== 'node_modules' &&
+      entry.name !== 'dist' &&
+      entry.name !== 'build'
+    );
+
+    const chunkedItems = [];
+    const chunkSize = 20;
+
+    for (let i = 0; i < validEntries.length; i += chunkSize) {
+      const chunk = validEntries.slice(i, i + chunkSize);
+      const chunkPromises = chunk.map(async (entry) => {
+        const itemPath = path.join(dirPath, entry.name);
+        const item = {
+          name: entry.name,
+          path: itemPath,
+          type: entry.isDirectory() ? 'directory' : 'file',
+          _isDirectory: entry.isDirectory()
+        };
         
-        // Convert permissions to rwx format
-        const mode = stats.mode;
-        const ownerPerm = (mode >> 6) & 7;
-        const groupPerm = (mode >> 3) & 7;
-        const otherPerm = mode & 7;
-        item.permissions = ownerPerm.toString() + groupPerm.toString() + otherPerm.toString();
-        item.permissionsRwx = permToRwx(ownerPerm) + permToRwx(groupPerm) + permToRwx(otherPerm);
-      } catch {
-        // If stat fails, provide default values
-        item.size = 0;
-        item.modified = null;
-        item.permissions = '000';
-        item.permissionsRwx = '---------';
-      }
-      
-      if (entry.isDirectory() && currentDepth < maxDepth) {
-        // Recursively get subdirectories but limit depth
         try {
-          // Check if we can access the directory before trying to read it
+          const stats = await fsPromises.stat(itemPath);
+          item.size = stats.size;
+          item.modified = stats.mtime.toISOString();
+
+          const mode = stats.mode;
+          const ownerPerm = (mode >> 6) & 7;
+          const groupPerm = (mode >> 3) & 7;
+          const otherPerm = mode & 7;
+          item.permissions = ownerPerm.toString() + groupPerm.toString() + otherPerm.toString();
+          item.permissionsRwx = permToRwx(ownerPerm) + permToRwx(groupPerm) + permToRwx(otherPerm);
+        } catch {
+          item.size = 0;
+          item.modified = null;
+          item.permissions = '000';
+          item.permissionsRwx = '---------';
+        }
+
+        return item;
+      });
+      
+      chunkedItems.push(...await Promise.all(chunkPromises));
+    }
+
+    for (const item of chunkedItems) {
+      if (item._isDirectory && currentDepth < maxDepth) {
+        try {
           await fsPromises.access(item.path, fs.constants.R_OK);
           item.children = await getFileTree(item.path, maxDepth, currentDepth + 1, showHidden);
         } catch {
-          // Silently skip directories we can't access (permission denied, etc.)
           item.children = [];
         }
       }
       
+      delete item._isDirectory;
       items.push(item);
     }
   } catch (error) {
-    // Only log non-permission errors to avoid spam
     if (error.code !== 'EACCES' && error.code !== 'EPERM') {
       // console.error('Error reading directory:', error);
     }
