@@ -39,6 +39,9 @@ try {
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import http from 'http';
+import OpenAI from 'openai';
+import FormData from 'form-data';
+import chokidar from 'chokidar';
 import cors from 'cors';
 import { promises as fsPromises } from 'fs';
 import { execSync, exec } from 'child_process';
@@ -240,7 +243,6 @@ const connectedClients = new Set();
 
 // Setup file system watcher for Gemini projects folder using chokidar
 async function setupProjectsWatcher() {
-  const chokidar = (await import('chokidar')).default;
   // Use the module-scoped geminiProjectsPath (which honors GEMINI_PROJECTS_PATH override)
   const watchPath = geminiProjectsPath;
   
@@ -359,7 +361,6 @@ function watchGitFolder(projectPath, projectName) {
     }
 
     try {
-      const chokidar = (await import('chokidar')).default;
       const watcher = chokidar.watch(gitDir, {
         ignoreInitial: true,
         persistent: true,
@@ -1171,7 +1172,6 @@ app.post('/api/transcribe', authenticateToken, async (req, res) => {
       
       try {
         // Create form data for OpenAI
-        const FormData = (await import('form-data')).default;
         const formData = new FormData();
         formData.append('file', req.file.buffer, {
           filename: req.file.originalname,
@@ -1214,7 +1214,6 @@ app.post('/api/transcribe', authenticateToken, async (req, res) => {
         
         // Handle different enhancement modes
         try {
-          const OpenAI = (await import('openai')).default;
           const openai = new OpenAI({ apiKey });
           
           let prompt, systemMessage, temperature = 0.7, maxTokens = 800;
