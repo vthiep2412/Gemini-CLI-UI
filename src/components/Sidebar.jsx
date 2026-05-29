@@ -82,7 +82,6 @@ function Sidebar({
   const [projectSortOrder, setProjectSortOrder] = useState('name');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [editingSession, setEditingSession] = useState(null);
-  const [editingSessionName, setEditingSessionName] = useState('');
   // const [generatingSummary, setGeneratingSummary] = useState({});
   const [searchFilter, setSearchFilter] = useState('');
 
@@ -1120,17 +1119,19 @@ function Sidebar({
                               <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all duration-200">
                                 {editingSession === session.id ? (
                                   <>
+                                    {/* ⚡ Bolt Optimization: Using uncontrolled input (defaultValue instead of value+onChange)
+                                        to prevent the entire Sidebar (and all its projects/sessions) from re-rendering
+                                        on every single keystroke during inline editing. */}
                                     <input
                                       type="text"
-                                      value={editingSessionName}
-                                      onChange={(e) => setEditingSessionName(e.target.value)}
+                                      defaultValue={session.summary || 'New Session'}
                                       onKeyDown={(e) => {
                                         e.stopPropagation();
                                         if (e.key === 'Enter') {
-                                          onSessionUpdate(project.name, session.id, editingSessionName);
+                                          onSessionUpdate(project.name, session.id, e.target.value);
+                                          setEditingSession(null);
                                         } else if (e.key === 'Escape') {
                                           setEditingSession(null);
-                                          setEditingSessionName('');
                                         }
                                       }}
                                       onClick={(e) => e.stopPropagation()}
@@ -1141,7 +1142,10 @@ function Sidebar({
                                       className="w-6 h-6 bg-green-50 hover:bg-green-100 dark:bg-green-900/20 dark:hover:bg-green-900/40 rounded flex items-center justify-center"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        onSessionUpdate(project.name, session.id, editingSessionName);
+                                        // DOM traversal relies on input being immediately before the button.
+                                        const newVal = e.currentTarget.previousElementSibling?.value;
+                                        onSessionUpdate(project.name, session.id, newVal !== undefined ? newVal : session.summary);
+                                        setEditingSession(null);
                                       }}
                                       title="Save"
                                     >
@@ -1152,7 +1156,6 @@ function Sidebar({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setEditingSession(null);
-                                        setEditingSessionName('');
                                       }}
                                       title="Cancel"
                                     >
@@ -1167,7 +1170,6 @@ function Sidebar({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setEditingSession(session.id);
-                                        setEditingSessionName(session.summary || 'New Session');
                                       }}
                                       title="Manually edit session name"
                                     >
