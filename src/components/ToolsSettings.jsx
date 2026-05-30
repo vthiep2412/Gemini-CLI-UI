@@ -566,6 +566,11 @@ function ToolsSettings({ isOpen, onClose }) {
         url: window.location.href
       }));
       
+      // Trigger custom sync event for same-tab updates
+      window.dispatchEvent(new CustomEvent('settings-sync', {
+        detail: { key: 'gemini-tools-settings' }
+      }));
+
       setSaveStatus('success');
       
       setTimeout(() => {
@@ -601,6 +606,11 @@ function ToolsSettings({ isOpen, onClose }) {
         oldValue: savedSettings,
         storageArea: localStorage,
         url: window.location.href
+      }));
+
+      // Trigger custom sync event for same-tab updates
+      window.dispatchEvent(new CustomEvent('settings-sync', {
+        detail: { key: 'gemini-tools-settings' }
       }));
     } catch {
       // Silently fail for auto-save
