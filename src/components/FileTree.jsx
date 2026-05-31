@@ -15,8 +15,26 @@ const isImageFile = (filename) => {
   return IMAGE_EXTENSIONS.has(ext);
 };
 
+const formatFileSize = (bytes) => {
+  if (!bytes || bytes <= 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+};
+
+const formatRelativeTime = (date) => {
+  if (!date) return '—';
+  const diffInSeconds = Math.floor((Date.now() - new Date(date)) / 1000);
+  if (diffInSeconds < 60) return 'just now';
+  if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`;
+  if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`;
+  return new Date(date).toLocaleDateString();
+};
+
 // ─── Shared Item Row ─────────────────────────────────────────────────────────
-function FileRow({ 
+// ⚡ Bolt Optimization: Wrapped FileRow with React.memo to prevent unnecessary re-renders of list items when parent state changes.
+const FileRow = React.memo(function FileRow({
   item, 
   level, 
   isExpanded, 
@@ -103,7 +121,7 @@ function FileRow({
       </div>
     </div>
   );
-}
+});
 
 // ─── Custom Context Menu ──────────────────────────────────────────────────
 function ContextMenu({ x, y, item, onClose, onRename, onDelete }) {
@@ -279,16 +297,19 @@ function FileTree({ selectedProject, onFileSelect, activeFilePath }) {
     });
   }, []);
 
-  const handleContextMenu = (e, item) => {
+  // ⚡ Bolt Optimization: Memoized callbacks to maintain stable references for React.memo in FileRow
+  const handleContextMenu = useCallback((e, item) => {
     e.preventDefault();
     setCtxMenu({ x: e.clientX, y: e.clientY, item });
-  };
+  }, []);
 
-  const startRename = (item) => {
+  // ⚡ Bolt Optimization: Memoized startRename
+  const startRename = useCallback((item) => {
     setRenamingPath(item.path);
-  };
+  }, []);
 
-  const handleRenameSubmit = async (item, newName) => {
+  // ⚡ Bolt Optimization: Memoized handleRenameSubmit
+  const handleRenameSubmit = useCallback(async (item, newName) => {
     if (!newName || newName === item.name) {
       setRenamingPath(null);
       return;
@@ -309,7 +330,12 @@ function FileTree({ selectedProject, onFileSelect, activeFilePath }) {
     } finally {
       setRenamingPath(null);
     }
-  };
+  }, [selectedProject, fetchFiles]);
+
+  // ⚡ Bolt Optimization: Memoized handleRenameCancel
+  const handleRenameCancel = useCallback(() => {
+    setRenamingPath(null);
+  }, []);
 
   const handleDelete = async (item) => {
     if (!window.confirm(`Delete ${item.name}? This cannot be undone.`)) return;
@@ -347,23 +373,6 @@ function FileTree({ selectedProject, onFileSelect, activeFilePath }) {
   const changeViewMode = (mode) => {
     setViewMode(mode);
     try { localStorage.setItem('file-tree-view-mode', mode); } catch { /* noop */ }
-  };
-
-  const formatFileSize = (bytes) => {
-    if (!bytes || bytes <= 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  };
-
-  const formatRelativeTime = (date) => {
-    if (!date) return '—';
-    const diffInSeconds = Math.floor((Date.now() - new Date(date)) / 1000);
-    if (diffInSeconds < 60) return 'just now';
-    if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`;
-    if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`;
-    return new Date(date).toLocaleDateString();
   };
 
   if (loading) {
@@ -428,7 +437,7 @@ function FileTree({ selectedProject, onFileSelect, activeFilePath }) {
               onContextMenu={handleContextMenu}
               renamingPath={renamingPath}
               onRenameSubmit={handleRenameSubmit}
-              onRenameCancel={() => setRenamingPath(null)}
+              onRenameCancel={handleRenameCancel}
               formatFileSize={formatFileSize}
               formatRelativeTime={formatRelativeTime}
             />
