@@ -1000,7 +1000,12 @@ router.post('/stage', async (req, res) => {
         if (!resolvedPath.startsWith(path.resolve(projectPath) + path.sep)) {
           return res.status(400).json({ error: `Invalid file path: ${file}` });
         }
-        await execFileAsync('git', ['add', '--', file], { cwd: projectPath });
+      }
+
+      const chunkSize = 100;
+      for (let i = 0; i < files.length; i += chunkSize) {
+        const chunk = files.slice(i, i + chunkSize);
+        await execFileAsync('git', ['add', '--', ...chunk], { cwd: projectPath });
       }
     }
     res.json({ success: true });
@@ -1029,7 +1034,12 @@ router.post('/unstage', async (req, res) => {
         if (!resolvedPath.startsWith(path.resolve(projectPath) + path.sep)) {
           return res.status(400).json({ error: `Invalid file path: ${file}` });
         }
-        await execFileAsync('git', ['restore', '--staged', '--', file], { cwd: projectPath });
+      }
+
+      const chunkSize = 100;
+      for (let i = 0; i < files.length; i += chunkSize) {
+        const chunk = files.slice(i, i + chunkSize);
+        await execFileAsync('git', ['restore', '--staged', '--', ...chunk], { cwd: projectPath });
       }
     }
     res.json({ success: true });
