@@ -154,25 +154,26 @@ function Sidebar({
     // Load initially
     loadSortOrder();
 
-    // Listen for storage changes
+    // Listen for storage changes (cross-tab)
     const handleStorageChange = (e) => {
       if (e.key === 'gemini-tools-settings') {
         loadSortOrder();
       }
     };
 
-    window.addEventListener('storage', handleStorageChange);
-    
-    // Also check periodically when component is focused (for same-tab changes)
-    const checkInterval = setInterval(() => {
-      if (document.hasFocus()) {
+    // Listen for custom settings-sync events (same-tab)
+    const handleSettingsSync = (e) => {
+      if (e.detail?.key === 'gemini-tools-settings') {
         loadSortOrder();
       }
-    }, 1000);
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('settings-sync', handleSettingsSync);
     
     return () => {
       window.removeEventListener('storage', handleStorageChange);
-      clearInterval(checkInterval);
+      window.removeEventListener('settings-sync', handleSettingsSync);
     };
   }, []);
 
