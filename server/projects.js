@@ -208,6 +208,17 @@ async function getProjects() {
     // First, get existing projects from the file system
     const entries = await fs.readdir(geminiDir, { withFileTypes: true });
     
+    let sessionManager;
+    try {
+      // PERFORMANCE OPTIMIZATION:
+      // Hoisting dynamic import of sessionManager outside the loop.
+      // Impact: Reduces event loop yields from O(n) to O(1), significantly speeding up getProjects()
+      // when a user has many projects.
+      sessionManager = (await import('./sessionManager.js')).default;
+    } catch (e) {
+      console.warn('Could not import sessionManager:', e.message);
+    }
+
     for (const entry of entries) {
       if (entry.isDirectory()) {
         existingProjects.add(entry.name);
@@ -231,17 +242,18 @@ async function getProjects() {
         
         // Try to get sessions for this project (just first 5 for performance)
         try {
-          // Use sessionManager to get sessions for this project
-          const sessionManager = (await import('./sessionManager.js')).default;
-          const allSessions = sessionManager.getProjectSessions(actualProjectDir);
-          
-          // Paginate the sessions
-          const paginatedSessions = allSessions.slice(0, 5);
-          project.sessions = paginatedSessions;
-          project.sessionMeta = {
-            hasMore: allSessions.length > 5,
-            total: allSessions.length
-          };
+          if (sessionManager) {
+            // Use sessionManager to get sessions for this project
+            const allSessions = sessionManager.getProjectSessions(actualProjectDir);
+
+            // Paginate the sessions
+            const paginatedSessions = allSessions.slice(0, 5);
+            project.sessions = paginatedSessions;
+            project.sessionMeta = {
+              hasMore: allSessions.length > 5,
+              total: allSessions.length
+            };
+          }
         } catch (e) {
           console.warn(`Could not load sessions for project ${entry.name}:`, e.message);
         }
