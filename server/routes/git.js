@@ -995,12 +995,23 @@ router.post('/stage', async (req, res) => {
     if (files === 'all' || !files) {
       await execFileAsync('git', ['add', '-A'], { cwd: projectPath });
     } else {
+      // Pre-validate all file paths
+      const validFiles = [];
+      const normalizedProjPath = path.resolve(projectPath);
       for (const file of files) {
-        const resolvedPath = path.resolve(projectPath, file);
-        if (!resolvedPath.startsWith(path.resolve(projectPath) + path.sep)) {
+        const resolvedPath = path.resolve(normalizedProjPath, file);
+        if (!resolvedPath.startsWith(normalizedProjPath + path.sep)) {
           return res.status(400).json({ error: `Invalid file path: ${file}` });
         }
-        await execFileAsync('git', ['add', '--', file], { cwd: projectPath });
+        validFiles.push(file);
+      }
+
+      // Execute git add in chunks of 100 to avoid command line length limits
+      // and eliminate N+1 subprocess bottleneck
+      const chunkSize = 100;
+      for (let i = 0; i < validFiles.length; i += chunkSize) {
+        const chunk = validFiles.slice(i, i + chunkSize);
+        await execFileAsync('git', ['add', '--', ...chunk], { cwd: projectPath });
       }
     }
     res.json({ success: true });
@@ -1024,12 +1035,23 @@ router.post('/unstage', async (req, res) => {
     if (files === 'all' || !files) {
       await execFileAsync('git', ['restore', '--staged', '.'], { cwd: projectPath });
     } else {
+      // Pre-validate all file paths
+      const validFiles = [];
+      const normalizedProjPath = path.resolve(projectPath);
       for (const file of files) {
-        const resolvedPath = path.resolve(projectPath, file);
-        if (!resolvedPath.startsWith(path.resolve(projectPath) + path.sep)) {
+        const resolvedPath = path.resolve(normalizedProjPath, file);
+        if (!resolvedPath.startsWith(normalizedProjPath + path.sep)) {
           return res.status(400).json({ error: `Invalid file path: ${file}` });
         }
-        await execFileAsync('git', ['restore', '--staged', '--', file], { cwd: projectPath });
+        validFiles.push(file);
+      }
+
+      // Execute git restore in chunks of 100 to avoid command line length limits
+      // and eliminate N+1 subprocess bottleneck
+      const chunkSize = 100;
+      for (let i = 0; i < validFiles.length; i += chunkSize) {
+        const chunk = validFiles.slice(i, i + chunkSize);
+        await execFileAsync('git', ['restore', '--staged', '--', ...chunk], { cwd: projectPath });
       }
     }
     res.json({ success: true });
