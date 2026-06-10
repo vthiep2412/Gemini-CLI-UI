@@ -208,6 +208,15 @@ async function getProjects() {
     // First, get existing projects from the file system
     const entries = await fs.readdir(geminiDir, { withFileTypes: true });
     
+    // Performance optimization: hoist dynamic import outside the loop to prevent yielding
+    // to the event loop on every iteration which causes significant bottleneck
+    let sessionManager;
+    try {
+      sessionManager = (await import('./sessionManager.js')).default;
+    } catch (e) {
+      console.warn('Could not import sessionManager:', e.message);
+    }
+
     for (const entry of entries) {
       if (entry.isDirectory()) {
         existingProjects.add(entry.name);
@@ -232,7 +241,7 @@ async function getProjects() {
         // Try to get sessions for this project (just first 5 for performance)
         try {
           // Use sessionManager to get sessions for this project
-          const sessionManager = (await import('./sessionManager.js')).default;
+          if (!sessionManager) throw new Error('sessionManager not loaded');
           const allSessions = sessionManager.getProjectSessions(actualProjectDir);
           
           // Paginate the sessions
