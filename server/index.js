@@ -1365,57 +1365,62 @@ async function getFileTree(dirPath, maxDepth = 3, currentDepth = 0, showHidden =
   try {
     const entries = await fsPromises.readdir(dirPath, { withFileTypes: true });
     
-    for (const entry of entries) {
-      // Debug: log all entries including hidden files
-   
-      
-      // Skip only heavy build directories
-      if (entry.name === 'node_modules' || 
-          entry.name === 'dist' || 
-          entry.name === 'build') continue;
-      
-      const itemPath = path.join(dirPath, entry.name);
-      const item = {
-        name: entry.name,
-        path: itemPath,
-        type: entry.isDirectory() ? 'directory' : 'file'
-      };
-      
-      // Get file stats for additional metadata
-      try {
-        const stats = await fsPromises.stat(itemPath);
-        item.size = stats.size;
-        item.modified = stats.mtime.toISOString();
+    // Filter out heavy build directories early
+    const validEntries = entries.filter(e => e.name !== 'node_modules' && e.name !== 'dist' && e.name !== 'build');
+
+    // Process stats concurrently in chunks to prevent I/O bottlenecks without causing EMFILE errors
+    const CHUNK_SIZE = 20;
+    for (let i = 0; i < validEntries.length; i += CHUNK_SIZE) {
+      const chunk = validEntries.slice(i, i + CHUNK_SIZE);
+      const chunkResults = await Promise.all(chunk.map(async (entry) => {
+        const itemPath = path.join(dirPath, entry.name);
+        const item = {
+          name: entry.name,
+          path: itemPath,
+          type: entry.isDirectory() ? 'directory' : 'file'
+        };
         
-        // Convert permissions to rwx format
-        const mode = stats.mode;
-        const ownerPerm = (mode >> 6) & 7;
-        const groupPerm = (mode >> 3) & 7;
-        const otherPerm = mode & 7;
-        item.permissions = ownerPerm.toString() + groupPerm.toString() + otherPerm.toString();
-        item.permissionsRwx = permToRwx(ownerPerm) + permToRwx(groupPerm) + permToRwx(otherPerm);
-      } catch {
-        // If stat fails, provide default values
-        item.size = 0;
-        item.modified = null;
-        item.permissions = '000';
-        item.permissionsRwx = '---------';
-      }
-      
-      if (entry.isDirectory() && currentDepth < maxDepth) {
-        // Recursively get subdirectories but limit depth
+        // Get file stats for additional metadata
         try {
-          // Check if we can access the directory before trying to read it
-          await fsPromises.access(item.path, fs.constants.R_OK);
-          item.children = await getFileTree(item.path, maxDepth, currentDepth + 1, showHidden);
+          const stats = await fsPromises.stat(itemPath);
+          item.size = stats.size;
+          item.modified = stats.mtime.toISOString();
+
+          // Convert permissions to rwx format
+          const mode = stats.mode;
+          const ownerPerm = (mode >> 6) & 7;
+          const groupPerm = (mode >> 3) & 7;
+          const otherPerm = mode & 7;
+          item.permissions = ownerPerm.toString() + groupPerm.toString() + otherPerm.toString();
+          item.permissionsRwx = permToRwx(ownerPerm) + permToRwx(groupPerm) + permToRwx(otherPerm);
         } catch {
-          // Silently skip directories we can't access (permission denied, etc.)
-          item.children = [];
+          // If stat fails, provide default values
+          item.size = 0;
+          item.modified = null;
+          item.permissions = '000';
+          item.permissionsRwx = '---------';
+        }
+        return item;
+      }));
+      items.push(...chunkResults);
+    }
+
+    // Recursively process directories sequentially to prevent exponential concurrency
+    if (currentDepth < maxDepth) {
+      for (const item of items) {
+        if (item.type === 'directory') {
+          try {
+            // Check if we can access the directory before trying to read it
+            await fsPromises.access(item.path, fs.constants.R_OK);
+            item.children = await getFileTree(item.path, maxDepth, currentDepth + 1, showHidden);
+          } catch {
+            // Silently skip directories we can't access (permission denied, etc.)
+            item.children = [];
+          }
         }
       }
-      
-      items.push(item);
     }
+
   } catch (error) {
     // Only log non-permission errors to avoid spam
     if (error.code !== 'EACCES' && error.code !== 'EPERM') {
