@@ -115,9 +115,13 @@ const getHomeDir = () => {
 
 // Shell Detection & Management
 const detectShells = async () => {
-  const shells = [];
+  // PERFORMANCE OPTIMIZATION: Executing shell availability checks concurrently
+  // using Promise.all (Windows) and Promise.allSettled (Unix) replaces previous sequential loops,
+  // reducing execution time especially when resolving paths via where.exe.
   const isWindows = os.platform() === 'win32';
   
+  let shells = [];
+
   if (isWindows) {
     const commonPaths = [
       { name: 'PowerShell 7', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', id: 'ps7' },
@@ -127,13 +131,12 @@ const detectShells = async () => {
       { name: 'Command Prompt', path: 'C:\\Windows\\System32\\cmd.exe', id: 'cmd' }
     ];
 
-    for (const shell of commonPaths) {
+    const results = await Promise.all(commonPaths.map(async (shell) => {
       try {
         // Try specific path first
         try {
           await fsPromises.access(shell.path);
-          shells.push(shell);
-          continue;
+          return shell;
         } catch (err) { console.warn('Caught suppressed error:', err.message); }
         
         // Check if in PATH
@@ -151,7 +154,7 @@ const detectShells = async () => {
           const { stdout } = await execAsync(cmd);
           const foundPaths = stdout.split('\r\n').map(p => p.trim()).filter(Boolean);
           if (foundPaths.length > 0) {
-            shells.push({ ...shell, path: foundPaths[0] });
+            return { ...shell, path: foundPaths[0] };
           }
         } catch (e) {
           // If where.exe fails, we just continue (it means shell isn't in PATH)
@@ -160,7 +163,10 @@ const detectShells = async () => {
       } catch (e) {
         console.warn(`Could not find shell ${shell.name}:`, e.message);
       }
-    }
+      return null;
+    }));
+
+    shells = results.filter(Boolean);
   } else {
     // Unix fallback
     const unixShells = [
@@ -168,15 +174,21 @@ const detectShells = async () => {
       { name: 'Zsh', path: '/bin/zsh', id: 'zsh' },
       { name: 'Sh', path: '/bin/sh', id: 'sh' }
     ];
-    for (const shell of unixShells) {
-      try {
-        await fsPromises.access(shell.path);
-        shells.push(shell);
-      } catch (err) { console.warn('Caught suppressed error:', err.message); }
-    }
+
+    // Optimized Promise.allSettled version for Unix
+    const results = await Promise.allSettled(unixShells.map(shell =>
+      fsPromises.access(shell.path).then(() => shell).catch(err => {
+        console.warn('Caught suppressed error:', err.message);
+        throw err;
+      })
+    ));
+
+    shells = results
+      .filter(r => r.status === 'fulfilled')
+      .map(r => r.value);
   }
   
-  // Sort by priority: ps7 > ps5 > wsl > gitbash > cmd
+  // Sort by priority: ps7 > ps5 > wsl > gitbash > cmd > bash > zsh > sh
   const priority = ['ps7', 'ps5', 'wsl', 'gitbash', 'cmd', 'bash', 'zsh', 'sh'];
   const result = shells.sort((a, b) => priority.indexOf(a.id) - priority.indexOf(b.id));
   
